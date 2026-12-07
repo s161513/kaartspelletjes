@@ -643,6 +643,77 @@ button.secondary:hover:not(:disabled) {
   gap: 0.5rem;
 }
 
+/* the running /vote-kick, above the chat input */
+.kick-vote {
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(226, 179, 80, 0.1);
+  border: 1px solid rgba(226, 179, 80, 0.45);
+  animation: kick-vote-in 0.25s ease-out;
+}
+
+.kick-vote-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+
+.kick-vote-time {
+  color: var(--gold);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kick-vote-buttons {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0.35rem;
+}
+
+.kick-vote-buttons button {
+  flex: 1;
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  border: 2px solid transparent;
+}
+
+.kick-vote-yes {
+  background: #2f9a63;
+}
+
+.kick-vote-no {
+  background: #b9473a;
+}
+
+.kick-vote-buttons button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.kick-vote-buttons button.is-mine {
+  opacity: 1;
+  border-color: #fff;
+}
+
+.kick-vote-note {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+@keyframes kick-vote-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
 .chat-form input {
   margin-bottom: 0;
   min-width: 0;

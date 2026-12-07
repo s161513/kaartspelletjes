@@ -193,6 +193,12 @@ socket.on("error", (msg) => {
     session.seatTaken(msg.message);
     return;
   }
+  // Voted out of the room: stop and explain on the start page.
+  if (msg.code === "kicked") {
+    socket.close();
+    session.kicked(msg.message);
+    return;
+  }
   // Our seat is gone (server restarted, room pruned, or stale token): drop the
   // dead session and return to landing instead of being stuck in a dead lobby.
   if (msg.code === "no_room" || msg.code === "no_seat" || msg.code === "bad_secret") {

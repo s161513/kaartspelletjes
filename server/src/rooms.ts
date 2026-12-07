@@ -11,6 +11,7 @@ import {
   type ServerMessage,
   type SpectatorPublic,
 } from "@app/shared";
+import { disposeVoteKick, sendKickVoteState, type KickVote } from "./voteKick.js";
 
 export interface Player {
   id: string;
@@ -59,6 +60,10 @@ export interface Room {
   lastGame?: GameRuntime;
   /** Pending deletion timer while the room sits empty (see GRACE_MS). */
   pruneTimer: ReturnType<typeof setTimeout> | null;
+  /** The running /vote-kick, if any (see voteKick.ts). */
+  kickVote?: KickVote;
+  /** Player id -> when they last started a vote-kick (for the cooldown). */
+  kickCooldowns?: Map<string, number>;
 }
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no easily-confused chars
@@ -276,6 +281,7 @@ export class RoomManager {
       if (stillEmpty) {
         clearTimeout(room.runtime?.timer);
         clearTimeout(room.runtime?.botTimer);
+        disposeVoteKick(room);
         this.rooms.delete(room.code);
         this.notifyRoomWatchers();
       }
@@ -522,6 +528,7 @@ export class RoomManager {
       clearTimeout(room.pruneTimer ?? undefined);
       clearTimeout(room.runtime?.timer);
       clearTimeout(room.runtime?.botTimer);
+      disposeVoteKick(room);
     }
   }
 
@@ -536,6 +543,8 @@ export class RoomManager {
       spectators: this.publicSpectators(room),
       joinable: this.joinable(room),
     });
+    // Who may vote (and so how many yes votes are needed) follows who is here.
+    if (room.kickVote) sendKickVoteState(this, room);
     this.notifyRoomWatchers();
   }
 

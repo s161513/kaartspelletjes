@@ -207,12 +207,12 @@ body.poker-wide #error {
   --ui-card-w: var(--poker-hole-w);
 }
 
-.poker-hole .ui-card + .ui-card {
+.poker-hole > .ui-card + .ui-card {
   margin-left: calc(var(--poker-hole-w) * -0.35);
   transform: rotate(6deg) translateY(2px);
 }
 
-.poker-hole .ui-card:first-child {
+.poker-hole > .ui-card:first-child {
   transform: rotate(-4deg);
 }
 
@@ -222,6 +222,96 @@ body.poker-wide #error {
 
 .poker-seat.is-me .poker-hole .ui-card {
   --ui-card-w: var(--poker-my-hole-w);
+}
+
+/* your own cards: dealt face down, click to turn them up and back down */
+
+.poker-hole-peek {
+  --ui-card-w: var(--poker-my-hole-w);
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  border-radius: 8px;
+  transition: translate 0.15s ease;
+}
+
+.poker-hole-peek:hover:not(:disabled) {
+  translate: 0 -3px;
+}
+
+.poker-hole-peek:focus-visible {
+  outline: 2px solid var(--poker-gold);
+  outline-offset: 4px;
+}
+
+.poker-hole-peek:disabled {
+  cursor: default;
+}
+
+/* a small eye on the face-down cards says they can be turned over */
+.poker-hole-peek:not(.is-up)::after {
+  content: "👁";
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--poker-glass);
+  box-shadow: 0 0 0 1px var(--poker-line);
+  font-size: 0.7rem;
+  pointer-events: none;
+}
+
+.poker-flip {
+  position: relative;
+  flex: none;
+  width: var(--ui-card-w);
+  aspect-ratio: 5 / 7;
+  rotate: -4deg;
+}
+
+.poker-flip + .poker-flip {
+  margin-left: calc(var(--ui-card-w) * -0.35);
+  rotate: 6deg;
+  translate: 0 2px;
+}
+
+.poker-flip.is-new {
+  animation: ui-card-deal 0.4s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+}
+
+.poker-flip-inner {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: perspective(500px) rotateY(0deg);
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+
+.poker-flip + .poker-flip .poker-flip-inner {
+  transition-delay: 0.07s;
+}
+
+.poker-hole-peek.is-up .poker-flip-inner {
+  transform: perspective(500px) rotateY(180deg);
+}
+
+.poker-flip-inner > .ui-card {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+
+.poker-flip-inner > .poker-flip-front {
+  transform: rotateY(180deg);
 }
 
 .poker-plate {

@@ -1,5 +1,5 @@
 import type { Card, GameContext, GamePage } from "@app/shared";
-import { raiseBounds } from "./logic.js";
+import { FIRE_STREAK, raiseBounds } from "./logic.js";
 import type { PokerState, Seat } from "./types.js";
 import { renderCard, renderSlot } from "../_ui/cards.js";
 import html from "./view.html?raw";
@@ -54,9 +54,12 @@ function flipCardEl(card: Card, key: string): HTMLElement {
 /** Seat elements by player id, kept between updates so card turns can animate. */
 const seatNodes = new Map<string, HTMLElement>();
 
-/** The showdown turns these cards face up for everyone. */
-const isRevealed = (state: PokerState, id: string) =>
-  state.phase === "showdown" && !!state.lastResult?.shown[id];
+/** Seat ids -> streak last drawn, so only a streak that just grew bursts into flames. */
+const fireSeen = new Map<string, number>();
+
+/** After the hand these cards are face up for everyone: shown down, or shown by choice. */
+const isRevealed = (state: PokerState, seat: Seat) =>
+  state.phase === "showdown" && (!!seat.showed || !!state.lastResult?.shown[seat.id]);
 
 /**
  * Your own hole cards: click (or Enter/Space) turns them face up to look,
@@ -70,7 +73,8 @@ function myHoleEl(seat: Seat, ctx: GameContext): HTMLButtonElement {
     if (card) hole.append(flipCardEl(card, `${seat.id}-${k}-${card.id}`));
   });
   hole.addEventListener("click", () => {
-    if (!latest || isRevealed(latest, seat.id)) return;
+    const now = latest?.seats.find((s) => s.id === seat.id);
+    if (!latest || !now || isRevealed(latest, now)) return;
     peeking = !peeking;
     syncMyHole(hole, false);
     ctx.sendMove({ type: "peek", up: peeking });
@@ -117,7 +121,11 @@ function renderSeats(state: PokerState, ctx: GameContext): void {
     const x = Math.cos(angle);
     const y = Math.sin(angle);
     const isMe = seat.id === ctx.playerId;
-    const revealed = isRevealed(state, seat.id);
+    const revealed = isRevealed(state, seat);
+    const streak = seat.streak ?? 0;
+    const onFire = streak >= FIRE_STREAK && !seat.out;
+    const ignite = onFire && fireSeen.has(seat.id) && streak > fireSeen.get(seat.id)!;
+    fireSeen.set(seat.id, streak);
 
     let node = seatNodes.get(seat.id);
     if (!node) {
@@ -133,6 +141,8 @@ function renderSeats(state: PokerState, ctx: GameContext): void {
     node.classList.toggle("is-out", seat.out);
     node.classList.toggle("is-winner", state.phase === "showdown" && winners.has(seat.id));
     node.classList.toggle("is-peeking", !isMe && !!seat.peeking && !seat.out && !revealed);
+    node.classList.toggle("is-fire", onFire);
+    node.style.setProperty("--poker-heat", String(Math.min(streak, 5)));
 
     // Keep the same card elements while the cards stay the same, so a turn
     // (yours, or someone else lifting theirs) animates instead of jumping.
@@ -167,7 +177,19 @@ function renderSeats(state: PokerState, ctx: GameContext): void {
     if (i === state.dealer && !seat.out) plate.append(el("span", "poker-dealer", "D"));
 
     const tag = seatTag(state, seat, i);
-    node.append(plate);
+    if (onFire) {
+      // Flames behind the name plate (the plate's blur would cover them inside it).
+      const box = el("div", ignite ? "poker-fire-box is-ignite" : "poker-fire-box");
+      const flames = el("span", "poker-flames");
+      flames.append(el("i", ""), el("i", ""), el("i", ""));
+      const badge = el("span", "poker-fire", `🔥 ${streak}`);
+      badge.title = `On fire: won ${streak} hands in a row`;
+      plate.append(badge);
+      box.append(flames, plate);
+      node.append(box);
+    } else {
+      node.append(plate);
+    }
     if (tag) node.append(el("div", `poker-tag poker-tag-${tag.kind}`, tag.text));
 
     if (seat.bet > 0) {
@@ -187,6 +209,9 @@ function seatTag(
 ): { kind: string; text: string } | null {
   const shown = state.lastResult?.shown[seat.id];
   if (state.phase === "showdown" && shown) return { kind: "hand", text: shown };
+  if (state.phase === "showdown" && seat.showed) {
+    return { kind: "show", text: seat.folded ? "Folded · shown" : "Shown" };
+  }
   if (seat.out) return null;
   if (seat.folded) return { kind: "fold", text: "Fold" };
   if (seat.allIn) return { kind: "allin", text: "All-in" };
@@ -219,6 +244,13 @@ function renderCenter(state: PokerState, ctx: GameContext): void {
     const verb = pot.winners.length > 1 ? "split" : "wins";
     const how = pot.handName ? ` with ${pot.handName}` : "";
     banner.append(el("div", "poker-banner-line", `${names} ${verb} ${chips(pot.amount)}${how}`));
+  }
+  const winners = new Set(result?.pots.flatMap((p) => p.winners) ?? []);
+  for (const seat of result ? state.seats : []) {
+    const streak = seat.streak ?? 0;
+    if (streak < FIRE_STREAK || !winners.has(seat.id)) continue;
+    banner.append(el("div", "poker-banner-line poker-banner-fire",
+      `🔥 ${ctx.nickname(seat.id)} is on fire: ${streak} in a row!`));
   }
 }
 
@@ -288,6 +320,9 @@ function renderActions(state: PokerState, ctx: GameContext): void {
   const myTurn = !showdown && seat !== undefined && state.toAct === seatIndex;
 
   $(".poker-btn-next").hidden = !showdown;
+  // After the hand: show your cards if they are still hidden, or keep them to yourself.
+  $(".poker-btn-show").hidden =
+    !showdown || !seat || seat.hole.length === 0 || isRevealed(state, seat);
   $(".poker-buttons").hidden = showdown;
   $(".poker-raise").hidden = true;
   actions.classList.toggle("is-active", myTurn || showdown);
@@ -326,6 +361,7 @@ function wireActions(ctx: GameContext): void {
   });
   $(".poker-btn-raise").addEventListener("click", () => send({ type: "raise", to: raiseTo }));
   $(".poker-btn-next").addEventListener("click", () => send({ type: "nextHand" }));
+  $(".poker-btn-show").addEventListener("click", () => send({ type: "show" }));
 
   for (const btn of root.querySelectorAll<HTMLButtonElement>("[data-step]")) {
     const direction = Number(btn.dataset.step);
@@ -369,6 +405,7 @@ function mount(ctx: GameContext): void {
   ctx.container.innerHTML = html;
   root = ctx.container.querySelector(".poker")!;
   seatNodes.clear();
+  fireSeen.clear();
   wireActions(ctx);
 }
 

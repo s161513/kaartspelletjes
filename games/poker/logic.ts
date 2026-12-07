@@ -12,6 +12,15 @@ export const BIG_BLIND = 20;
 /** Blinds double every this many hands. */
 export const HANDS_PER_LEVEL = 10;
 const MAX_LOG = 40;
+/** How long bots wait after a hand before dealing the next, so players can show. */
+export const SHOW_PAUSE_MS = 5000;
+/** Wins in a row from which a player is "on fire". */
+export const FIRE_STREAK = 2;
+
+const SUIT_SYMBOL: Record<Card["suit"], string> = {
+  clubs: "♣", diamonds: "♦", hearts: "♥", spades: "♠",
+};
+const cardText = (c: Card) => `${c.rank}${SUIT_SYMBOL[c.suit]}`;
 
 // ---------------------------------------------------------------------------
 // Seat helpers
@@ -78,7 +87,8 @@ function startHand(state: PokerState): void {
   for (const seat of state.seats) {
     if (seat.chips === 0) seat.out = true;
     Object.assign(seat, {
-      hole: [], bet: 0, totalBet: 0, folded: false, allIn: false, acted: false, peeking: false,
+      hole: [], bet: 0, totalBet: 0, folded: false, allIn: false, acted: false,
+      peeking: false, showed: false,
     });
   }
 
@@ -156,11 +166,23 @@ function finishHand(state: PokerState, result: HandResult): void {
   state.phase = "showdown";
   state.toAct = null;
   state.lastResult = result;
+  state.botsWait = true;
   for (const seat of state.seats) {
     seat.bet = 0;
     seat.acted = false;
   }
   state.currentBet = 0;
+
+  // Win streaks: winning a pot (not just getting an uncalled bet back) adds one,
+  // any other hand you were dealt into resets it.
+  const won = new Set(
+    result.pots.filter((p) => p.handName !== null || result.uncontested).flatMap((p) => p.winners),
+  );
+  for (const seat of state.seats) {
+    if (seat.hole.length === 0) continue; // not dealt in this hand
+    seat.streak = won.has(seat.id) ? (seat.streak ?? 0) + 1 : 0;
+    if (seat.streak >= FIRE_STREAK) log(state, seat.id, `is on fire · ${seat.streak} in a row`);
+  }
 }
 
 function winUncontested(state: PokerState): void {
@@ -285,6 +307,16 @@ const poker: Game<PokerState, PokerMove> = {
       return { ok: true, move: { type } };
     }
 
+    if (type === "show") {
+      const seat = state.seats[seatIndex];
+      if (state.phase !== "showdown") return { ok: false, error: "You can show your cards after the hand" };
+      if (seat.hole.length === 0) return { ok: false, error: "You have no cards" };
+      if (seat.showed || state.lastResult?.shown[playerId]) {
+        return { ok: false, error: "Your cards are already shown" };
+      }
+      return { ok: true, move: { type } };
+    }
+
     if (type === "peek") {
       const up = (move as { up?: unknown }).up;
       if (typeof up !== "boolean") return { ok: false, error: "Malformed move" };
@@ -331,6 +363,12 @@ const poker: Game<PokerState, PokerMove> = {
     const state = structuredClone(prev);
     if (move.type === "nextHand") {
       startHand(state);
+      return state;
+    }
+    if (move.type === "show") {
+      const seat = state.seats.find((s) => s.id === playerId)!;
+      seat.showed = true;
+      log(state, playerId, `shows ${(seat.hole as Card[]).map(cardText).join(" ")}`);
       return state;
     }
     if (move.type === "peek") {
@@ -391,6 +429,15 @@ const poker: Game<PokerState, PokerMove> = {
     return { ...state, joining: [...state.joining, playerId] };
   },
 
+  // The pause after a hand: when it ends, bots may deal the next one.
+  nextUpdateIn(state) {
+    return state.phase === "showdown" && state.botsWait ? SHOW_PAUSE_MS : null;
+  },
+
+  advance(state) {
+    return { ...state, botsWait: false };
+  },
+
   seatedPlayers(state) {
     return state.seats.map((s) => s.id);
   },
@@ -420,7 +467,8 @@ const poker: Game<PokerState, PokerMove> = {
   playerView(state, playerId) {
     const reveal = (s: Seat) =>
       s.id === playerId ||
-      (state.phase === "showdown" && !!state.lastResult && s.id in state.lastResult.shown);
+      (state.phase === "showdown" &&
+        (!!s.showed || (!!state.lastResult && s.id in state.lastResult.shown)));
     return {
       ...state,
       deck: [],
@@ -434,7 +482,8 @@ const poker: Game<PokerState, PokerMove> = {
    * high, and raise to the minimum now and then when checking is free.
    */
   botMove(state, playerId) {
-    if (state.phase === "showdown") return { type: "nextHand" };
+    // After a hand, wait out the pause so people can choose to show their cards.
+    if (state.phase === "showdown") return state.botsWait ? null : { type: "nextHand" };
     const i = state.seats.findIndex((s) => s.id === playerId);
     if (i < 0 || state.toAct !== i) return null;
     const seat = state.seats[i];

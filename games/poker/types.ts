@@ -19,6 +19,10 @@ export interface Seat {
   acted: boolean;
   /** Has their hole cards turned face up to look at them (everyone sees this). */
   peeking?: boolean;
+  /** Chose to show their cards to everyone after the hand (see the `show` move). */
+  showed?: boolean;
+  /** Hands won in a row; 2 or more and they are "on fire". */
+  streak?: number;
 }
 
 export interface PotResult {
@@ -64,6 +68,11 @@ export interface PokerState {
   log: LogEntry[];
   /** Watchers queued to be seated (fresh stack) at the next hand. */
   joining: string[];
+  /**
+   * Set when a hand ends: bots wait (server timer, see nextUpdateIn) before
+   * dealing the next one, so everyone has time to choose to show their cards.
+   */
+  botsWait?: boolean;
 }
 
 export type PokerMove =
@@ -73,4 +82,6 @@ export type PokerMove =
   | { type: "raise"; to: number }
   | { type: "nextHand" }
   /** Turn your own cards up to look (`up: true`) or lay them back down. Any time, not a turn. */
-  | { type: "peek"; up: boolean };
+  | { type: "peek"; up: boolean }
+  /** After the hand: show your hidden cards to everyone. Optional, can't be undone. */
+  | { type: "show" };

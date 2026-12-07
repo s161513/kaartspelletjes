@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { Card, Rank, Suit } from "@app/shared";
 import { bestHand, compareHands, evaluate5 } from "./hand.js";
 import { buildPots } from "./pots.js";
-import game, { STARTING_CHIPS, raiseBounds } from "./logic.js";
+import game, { SHOW_PAUSE_MS, STARTING_CHIPS, raiseBounds } from "./logic.js";
 import type { PokerMove, PokerState } from "./types.js";
 
 // "Ah" = ace of hearts, "Td" = ten of diamonds, …
@@ -312,4 +312,58 @@ test("anyone can peek at their cards out of turn; everyone sees it; a new hand r
   assert.equal(s.phase, "showdown");
   s = game.applyMove(s, "a", { type: "nextHand" });
   assert.ok(s.seats.every((seat) => !seat.peeking));
+});
+
+test("after the hand you may show your hidden cards; others then see them", () => {
+  let s = game.init(["a", "b", "c"]);
+  assert.equal(game.validateMove(s, "c", { type: "show" }).ok, false, "not during the hand");
+  s = game.applyMove(s, "a", { type: "fold" });
+  s = game.applyMove(s, "b", { type: "fold" }); // c wins uncontested, nobody's cards shown
+  assert.equal(s.phase, "showdown");
+  assert.equal((game.playerView!(s, "b") as PokerState).seats[0].hole[0], null);
+
+  assert.ok(game.validateMove(s, "a", { type: "show" }).ok, "a folded but may still show");
+  s = game.applyMove(s, "a", { type: "show" });
+  assert.equal(s.seats[0].showed, true);
+  assert.match(s.log.at(-1)!.text, /^shows /);
+  assert.deepEqual((game.playerView!(s, "b") as PokerState).seats[0].hole, s.seats[0].hole);
+  assert.equal((game.playerView!(s, "b") as PokerState).seats[2].hole[0], null, "c did not show");
+  assert.equal(game.validateMove(s, "a", { type: "show" }).ok, false, "only once");
+
+  s = game.applyMove(s, "a", { type: "nextHand" });
+  assert.ok(s.seats.every((seat) => !seat.showed));
+  assert.equal((game.playerView!(s, "b") as PokerState).seats[0].hole[0], null, "hidden again");
+});
+
+test("bots wait a moment after a hand so players can show, then deal", () => {
+  let s = game.init(["a", "b"]);
+  assert.equal(game.nextUpdateIn!(s), null);
+  s = game.applyMove(s, s.seats[s.toAct!].id, { type: "fold" });
+  assert.equal(s.phase, "showdown");
+  assert.equal(game.nextUpdateIn!(s), SHOW_PAUSE_MS);
+  assert.equal(game.botMove!(s, "a"), null);
+  s = game.advance!(s);
+  assert.equal(game.nextUpdateIn!(s), null);
+  assert.deepEqual(game.botMove!(s, "a"), { type: "nextHand" });
+});
+
+test("winning hands in a row builds a streak; losing one resets it", () => {
+  let s = game.init(["a", "b", "c"]);
+  const winHand = (winner: string) => {
+    while (s.phase !== "showdown") {
+      const id = s.seats[s.toAct!].id;
+      s = game.applyMove(s, id, { type: id === winner ? (s.currentBet > s.seats[s.toAct!].bet ? "call" : "check") : "fold" });
+    }
+  };
+  winHand("c");
+  assert.equal(s.seats[2].streak, 1);
+  assert.equal(s.seats[0].streak, 0);
+  s = game.applyMove(s, "a", { type: "nextHand" });
+  winHand("c");
+  assert.equal(s.seats[2].streak, 2);
+  assert.match(s.log.at(-1)!.text, /on fire · 2 in a row/);
+  s = game.applyMove(s, "a", { type: "nextHand" });
+  winHand("a");
+  assert.equal(s.seats[2].streak, 0);
+  assert.equal(s.seats[0].streak, 1);
 });

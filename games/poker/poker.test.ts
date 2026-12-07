@@ -290,3 +290,26 @@ test("a player leaving folds their hand and keeps the game going", () => {
   assert.equal(s.phase, "showdown");
   assert.deepEqual(game.result(s), { over: true, winner: "b" });
 });
+
+test("anyone can peek at their cards out of turn; everyone sees it; a new hand resets it", () => {
+  let s = game.init(["a", "b", "c"]);
+  assert.equal(s.seats[s.toAct!].id, "a");
+  assert.ok(game.validateMove(s, "c", { type: "peek", up: true }).ok, "not c's turn, still allowed");
+  assert.equal(game.validateMove(s, "c", { type: "peek", up: "yes" }).ok, false);
+  assert.equal(game.validateMove(s, "x", { type: "peek", up: true }).ok, false);
+
+  const before = s;
+  s = game.applyMove(s, "c", { type: "peek", up: true });
+  assert.equal(s.seats[2].peeking, true);
+  assert.equal(before.seats[2].peeking, false, "applyMove does not mutate");
+  assert.equal(s.toAct, before.toAct, "the turn does not move");
+  assert.equal(s.log.length, before.log.length, "no log line");
+  assert.equal((game.playerView!(s, "a") as PokerState).seats[2].peeking, true, "others see it");
+
+  // Hand ends (a and b fold), next hand: everyone's cards lie face down again.
+  s = game.applyMove(s, "a", { type: "fold" });
+  s = game.applyMove(s, "b", { type: "fold" });
+  assert.equal(s.phase, "showdown");
+  s = game.applyMove(s, "a", { type: "nextHand" });
+  assert.ok(s.seats.every((seat) => !seat.peeking));
+});

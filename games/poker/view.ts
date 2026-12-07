@@ -15,6 +15,8 @@ let latest: PokerState | null = null;
 /** Card keys already on screen this hand, so only newly dealt cards animate. */
 let seenCards = new Set<string>();
 let seenHand = 0;
+/** Your own hole cards lie face down until you flip them up to peek. */
+let peeking = false;
 
 // ---------------------------------------------------------------------------
 // Small DOM helpers
@@ -34,6 +36,57 @@ function cardEl(card: Card | null, key: string): HTMLElement {
   return renderCard(card, { isNew });
 }
 
+/** A card with a front and a back that can turn over; deals in like cardEl. */
+function flipCardEl(card: Card, key: string): HTMLElement {
+  const node = el("div", "poker-flip");
+  if (!seenCards.has(key)) node.classList.add("is-new");
+  seenCards.add(key);
+  // The outer element fans and deals in; the inner one turns over in 3D.
+  const inner = el("div", "poker-flip-inner");
+  inner.append(
+    renderCard(card, { className: "poker-flip-front" }),
+    renderCard(null, { className: "poker-flip-back" }),
+  );
+  node.append(inner);
+  return node;
+}
+
+/** Seat elements by player id, kept between updates so card turns can animate. */
+const seatNodes = new Map<string, HTMLElement>();
+
+/** The showdown turns these cards face up for everyone. */
+const isRevealed = (state: PokerState, id: string) =>
+  state.phase === "showdown" && !!state.lastResult?.shown[id];
+
+/**
+ * Your own hole cards: click (or Enter/Space) turns them face up to look,
+ * again to lay them back down. The flip happens here at once; the peek move
+ * lets the other players see that you are looking.
+ */
+function myHoleEl(seat: Seat, ctx: GameContext): HTMLButtonElement {
+  const hole = el("button", "poker-hole poker-hole-peek") as HTMLButtonElement;
+  hole.type = "button";
+  seat.hole.forEach((card, k) => {
+    if (card) hole.append(flipCardEl(card, `${seat.id}-${k}-${card.id}`));
+  });
+  hole.addEventListener("click", () => {
+    if (!latest || isRevealed(latest, seat.id)) return;
+    peeking = !peeking;
+    syncMyHole(hole, false);
+    ctx.sendMove({ type: "peek", up: peeking });
+  });
+  return hole;
+}
+
+function syncMyHole(hole: HTMLButtonElement, revealed: boolean): void {
+  const up = revealed || peeking;
+  hole.classList.toggle("is-up", up);
+  hole.disabled = revealed;
+  hole.setAttribute("aria-pressed", String(up));
+  hole.title = up ? "Lay your cards face down" : "Look at your cards";
+  hole.setAttribute("aria-label", hole.title);
+}
+
 function chips(amount: number): string {
   return amount.toLocaleString("en-US");
 }
@@ -46,7 +99,13 @@ const potSize = (s: PokerState) => s.seats.reduce((sum, seat) => sum + seat.tota
 
 function renderSeats(state: PokerState, ctx: GameContext): void {
   const seatsEl = $(".poker-seats");
-  seatsEl.innerHTML = "";
+  for (const bet of seatsEl.querySelectorAll(".poker-bet")) bet.remove();
+  for (const [id, node] of seatNodes) {
+    if (!state.seats.some((s) => s.id === id)) {
+      node.remove();
+      seatNodes.delete(id);
+    }
+  }
 
   // Rotate so this player sits at the bottom centre.
   const n = state.seats.length;
@@ -57,38 +116,62 @@ function renderSeats(state: PokerState, ctx: GameContext): void {
     const angle = Math.PI / 2 + (((i - me + n) % n) / n) * 2 * Math.PI;
     const x = Math.cos(angle);
     const y = Math.sin(angle);
+    const isMe = seat.id === ctx.playerId;
+    const revealed = isRevealed(state, seat.id);
 
-    const node = el("div", "poker-seat");
+    let node = seatNodes.get(seat.id);
+    if (!node) {
+      node = el("div", "poker-seat");
+      seatNodes.set(seat.id, node);
+      seatsEl.append(node);
+    }
     node.style.setProperty("--x", x.toFixed(4));
     node.style.setProperty("--y", y.toFixed(4));
-    node.classList.toggle("is-me", seat.id === ctx.playerId);
+    node.classList.toggle("is-me", isMe);
     node.classList.toggle("is-turn", state.toAct === i);
     node.classList.toggle("is-folded", seat.folded && !seat.out);
     node.classList.toggle("is-out", seat.out);
     node.classList.toggle("is-winner", state.phase === "showdown" && winners.has(seat.id));
+    node.classList.toggle("is-peeking", !isMe && !!seat.peeking && !seat.out && !revealed);
 
-    const hole = el("div", "poker-hole");
-    seat.hole.forEach((card, k) =>
-      hole.append(cardEl(card, `${seat.id}-${k}-${card ? card.id : "back"}`)),
-    );
+    // Keep the same card elements while the cards stay the same, so a turn
+    // (yours, or someone else lifting theirs) animates instead of jumping.
+    const mine = isMe && seat.hole.length > 0 && seat.hole.every(Boolean);
+    const key = `${state.handNumber}|${mine}|${seat.hole.map((c) => c?.id ?? "back").join(",")}`;
+    let hole = node.firstElementChild as HTMLElement | null;
+    if (!hole || hole.dataset.key !== key) {
+      hole = mine ? myHoleEl(seat, ctx) : el("div", "poker-hole");
+      if (!mine) {
+        seat.hole.forEach((card, k) =>
+          hole!.append(cardEl(card, `${seat.id}-${k}-${card ? card.id : "back"}`)),
+        );
+      }
+      hole.dataset.key = key;
+      node.replaceChildren(hole);
+    } else {
+      while (hole.nextSibling) hole.nextSibling.remove();
+    }
+    if (mine) syncMyHole(hole as HTMLButtonElement, revealed);
+    else hole.title = node.classList.contains("is-peeking")
+      ? `${ctx.nickname(seat.id)} is looking at their cards`
+      : "";
 
     const name = ctx.nickname(seat.id);
     const plate = el("div", "poker-plate");
     const info = el("div", "poker-info");
     info.append(
-      el("div", "poker-name", seat.id === ctx.playerId ? `${name} (you)` : name),
+      el("div", "poker-name", isMe ? `${name} (you)` : name),
       el("div", "poker-stack", seat.out ? "Out" : chips(seat.chips)),
     );
     plate.append(el("div", "poker-avatar", name.charAt(0).toUpperCase()), info);
     if (i === state.dealer && !seat.out) plate.append(el("span", "poker-dealer", "D"));
 
     const tag = seatTag(state, seat, i);
-    node.append(hole, plate);
+    node.append(plate);
     if (tag) node.append(el("div", `poker-tag poker-tag-${tag.kind}`, tag.text));
-    seatsEl.append(node);
 
     if (seat.bet > 0) {
-      const bet = el("div", seat.id === ctx.playerId ? "poker-bet is-me" : "poker-bet");
+      const bet = el("div", isMe ? "poker-bet is-me" : "poker-bet");
       bet.style.setProperty("--x", x.toFixed(4));
       bet.style.setProperty("--y", y.toFixed(4));
       bet.append(el("span", "poker-chip"), el("span", "poker-bet-amount", chips(seat.bet)));
@@ -285,6 +368,7 @@ function mount(ctx: GameContext): void {
   document.body.classList.add("poker-wide");
   ctx.container.innerHTML = html;
   root = ctx.container.querySelector(".poker")!;
+  seatNodes.clear();
   wireActions(ctx);
 }
 
@@ -293,6 +377,8 @@ function update(state: PokerState, ctx: GameContext): void {
   if (state.handNumber !== seenHand) {
     seenHand = state.handNumber;
     seenCards = new Set();
+    // Every new hand is dealt face down; after a reload, pick up where you were.
+    peeking = state.seats.find((s) => s.id === ctx.playerId)?.peeking ?? false;
   }
   renderSeats(state, ctx);
   renderCenter(state, ctx);

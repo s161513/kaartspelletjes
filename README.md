@@ -183,3 +183,4 @@ Folders starting with `_` are ignored by the server and the lobby.
 `games/_ui/cards.ts` for good-looking playing cards (size them with the
 `--ui-card-w` CSS variable). Card *data* (`Card`, `createDeck`, …) comes from
 `@app/shared`.
+

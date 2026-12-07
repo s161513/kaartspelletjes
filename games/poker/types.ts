@@ -17,6 +17,8 @@ export interface Seat {
   out: boolean;
   /** Has acted since the last full raise in this betting round. */
   acted: boolean;
+  /** Has their hole cards turned face up to look at them (everyone sees this). */
+  peeking?: boolean;
 }
 
 export interface PotResult {
@@ -69,4 +71,6 @@ export type PokerMove =
   | { type: "check" }
   | { type: "call" }
   | { type: "raise"; to: number }
-  | { type: "nextHand" };
+  | { type: "nextHand" }
+  /** Turn your own cards up to look (`up: true`) or lay them back down. Any time, not a turn. */
+  | { type: "peek"; up: boolean };

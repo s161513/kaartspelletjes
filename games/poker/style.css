@@ -224,6 +224,39 @@ body.poker-wide #error {
   --ui-card-w: var(--poker-my-hole-w);
 }
 
+/* someone else looking at their cards: the cards lift and tilt up, with an eye */
+
+.poker-hole {
+  position: relative;
+  perspective: 260px;
+}
+
+.poker-hole > .ui-card {
+  transition: translate 0.3s ease, rotate 0.3s ease;
+}
+
+.poker-seat.is-peeking .poker-hole > .ui-card {
+  translate: 0 -7px;
+  rotate: x 38deg;
+}
+
+.poker-seat.is-peeking .poker-hole::after {
+  content: "👁";
+  position: absolute;
+  z-index: 1;
+  top: -10px;
+  right: -12px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--poker-gold);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  font-size: 0.7rem;
+  animation: poker-pop 0.3s ease-out;
+}
+
 /* your own cards: dealt face down, click to turn them up and back down */
 
 .poker-hole-peek {

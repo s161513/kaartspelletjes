@@ -77,7 +77,9 @@ function startHand(state: PokerState): void {
 
   for (const seat of state.seats) {
     if (seat.chips === 0) seat.out = true;
-    Object.assign(seat, { hole: [], bet: 0, totalBet: 0, folded: false, allIn: false, acted: false });
+    Object.assign(seat, {
+      hole: [], bet: 0, totalBet: 0, folded: false, allIn: false, acted: false, peeking: false,
+    });
   }
 
   state.handNumber += 1;
@@ -283,6 +285,14 @@ const poker: Game<PokerState, PokerMove> = {
       return { ok: true, move: { type } };
     }
 
+    if (type === "peek") {
+      const up = (move as { up?: unknown }).up;
+      if (typeof up !== "boolean") return { ok: false, error: "Malformed move" };
+      const seat = state.seats[seatIndex];
+      if (seat.out || seat.hole.length === 0) return { ok: false, error: "You have no cards" };
+      return { ok: true, move: { type, up } };
+    }
+
     if (state.toAct !== seatIndex) return { ok: false, error: "Not your turn" };
     const seat = state.seats[seatIndex];
     const toCall = state.currentBet - seat.bet;
@@ -321,6 +331,11 @@ const poker: Game<PokerState, PokerMove> = {
     const state = structuredClone(prev);
     if (move.type === "nextHand") {
       startHand(state);
+      return state;
+    }
+    if (move.type === "peek") {
+      // Not an action: no log line, the turn stays where it is.
+      state.seats.find((s) => s.id === playerId)!.peeking = move.up;
       return state;
     }
 

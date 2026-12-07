@@ -88,6 +88,13 @@ export const session = {
     location.href = "/";
   },
 
+  /** Voted out of the room (/vote-kick): forget the seat and explain on the start page. */
+  kicked(message: string): void {
+    this.clearRoom();
+    sessionStorage.setItem("cg.notice", message);
+    location.href = "/";
+  },
+
   /** The seat is gone for good (left, or the server no longer knows it). */
   clearRoom(): void {
     // Keep a different, newer seat another tab may have stored meanwhile.

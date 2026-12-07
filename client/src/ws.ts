@@ -1,4 +1,4 @@
-import { SEAT_TAKEN_CLOSE, type ClientMessage, type ServerMessage } from "@app/shared";
+import { KICKED_CLOSE, SEAT_TAKEN_CLOSE, type ClientMessage, type ServerMessage } from "@app/shared";
 import { session } from "./session.js";
 
 type Handler<T extends ServerMessage["type"]> = (
@@ -60,7 +60,8 @@ export class GameSocket {
     ws.onclose = (ev) => {
       this.ws = null;
       // Our seat was taken over by another tab — reconnecting would steal it back.
-      if (this.manualClose || ev.code === SEAT_TAKEN_CLOSE) return;
+      // Voted out of the room: reconnecting would only fail (the seat is gone).
+      if (this.manualClose || ev.code === SEAT_TAKEN_CLOSE || ev.code === KICKED_CLOSE) return;
       // Backoff-ish reconnect.
       if (this.reconnectTimer === null) {
         this.reconnectTimer = window.setTimeout(() => {

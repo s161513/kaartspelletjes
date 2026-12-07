@@ -13,6 +13,12 @@ export * from "./game.js";
  */
 export const SEAT_TAKEN_CLOSE = 4001;
 
+/**
+ * WebSocket close code: this player was voted out of the room (/vote-kick).
+ * The client must not reconnect; an `error` with code "kicked" comes first.
+ */
+export const KICKED_CLOSE = 4002;
+
 /** A game's id — equal to its folder name under games/. */
 export type GameId = string;
 
@@ -152,6 +158,15 @@ export interface JoinNextRoundMsg {
   type: "joinNextRound";
 }
 
+/**
+ * Vote on the running /vote-kick (the Yes / No buttons; typing 1 / 2 in the
+ * chat does the same). The host's "no" is a veto.
+ */
+export interface KickVoteCastMsg {
+  type: "kickVote";
+  yes: boolean;
+}
+
 export type ClientMessage =
   | CreateMsg
   | JoinMsg
@@ -166,7 +181,8 @@ export type ClientMessage =
   | AddBotMsg
   | RemoveBotMsg
   | WatchRoomsMsg
-  | UnwatchRoomsMsg;
+  | UnwatchRoomsMsg
+  | KickVoteCastMsg;
 
 // ---------------------------------------------------------------------------
 // Server -> Client
@@ -257,6 +273,32 @@ export interface GameEndedMsg {
   by: string;
 }
 
+/** A running /vote-kick as one person sees it. Counts only: votes are anonymous. */
+export interface KickVotePublic {
+  targetId: string;
+  targetName: string;
+  /** Nickname of who started the vote. */
+  startedBy: string;
+  yes: number;
+  no: number;
+  /** Yes votes needed to kick (a majority of everyone who may vote). */
+  needed: number;
+  /** Milliseconds until the vote closes. */
+  remainingMs: number;
+  /** This person's own vote so far. */
+  myVote: "yes" | "no" | null;
+  /** This person may vote (not the target, not a bot). */
+  canVote: boolean;
+  /** This person is the host: their "no" is a veto. */
+  isHost: boolean;
+}
+
+/** The /vote-kick changed (started, someone voted, people came or went), or ended (null). */
+export interface KickVoteStateMsg {
+  type: "kickVoteState";
+  vote: KickVotePublic | null;
+}
+
 export interface ErrorMsg {
   type: "error";
   code: string;
@@ -272,4 +314,5 @@ export type ServerMessage =
   | GameOverMsg
   | RoomListMsg
   | GameEndedMsg
+  | KickVoteStateMsg
   | ErrorMsg;

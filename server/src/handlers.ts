@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { WebSocket } from "ws";
-import { SEAT_TAKEN_CLOSE, type BotDifficulty, type ClientMessage, type ServerMessage } from "@app/shared";
+import { KICKED_CLOSE, SEAT_TAKEN_CLOSE, type BotDifficulty, type ClientMessage, type ServerMessage } from "@app/shared";
 import { RoomManager, ServerFullError, type Player, type Room } from "./rooms.js";
 import { games } from "./games/loader.js";
+import { castKickVote, handleVoteKickChat, type VoteKickDeps } from "./voteKick.js";
 
 /** Reject frames larger than this before parsing (guards against memory spikes). */
 export const MAX_MESSAGE_BYTES = 32_768;
@@ -105,6 +106,21 @@ function playerLeftGame(manager: RoomManager, room: Room, playerId: string): voi
     winner: remaining.length === 1 ? remaining[0].id : "draw",
   });
   room.runtime = null;
+}
+
+/** What /vote-kick needs from the server: removing the person who was voted out. */
+function voteKickDeps(manager: RoomManager): VoteKickDeps {
+  return {
+    manager,
+    kick(room, id, isSpectator) {
+      const ws = manager.findSeat(room, id)?.seat.ws;
+      leaveRoom(manager, room, id, isSpectator, "was kicked by vote");
+      if (ws) {
+        err(ws, "kicked", "You were kicked from the room by a vote.");
+        ws.close(KICKED_CLOSE, "kicked");
+      }
+    },
+  };
 }
 
 /** Broadcast the current room snapshot to everyone in it. */
@@ -379,12 +395,22 @@ function handle(conn: Conn, manager: RoomManager, msg: ClientMessage): void {
         : room.players.get(conn.playerId!);
       const text = String(msg.text ?? "").slice(0, 500).trim();
       if (!sender || !text) return;
+      const reply = (line: string) => send(ws, { type: "chat", from: "🗳️", text: line, ts: Date.now() });
+      if (handleVoteKickChat(voteKickDeps(manager), room, sender.id, text, reply)) return;
       manager.broadcast(room, {
         type: "chat",
         from: conn.isSpectator ? `👀 ${sender.nickname}` : sender.nickname,
         text,
         ts: Date.now(),
       });
+      return;
+    }
+
+    case "kickVote": {
+      const room = requireRoom(conn, manager);
+      if (!room) return;
+      const reply = (line: string) => send(ws, { type: "chat", from: "🗳️", text: line, ts: Date.now() });
+      castKickVote(voteKickDeps(manager), room, conn.playerId!, msg.yes === true, reply);
       return;
     }
 
